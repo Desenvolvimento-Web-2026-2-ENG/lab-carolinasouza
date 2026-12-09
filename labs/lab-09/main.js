@@ -1,82 +1,127 @@
-import { ControleOrcamento } from "../models.js"; 
+import { ItemCompra, ControleOrcamento } from "./models.js";
+import { ComprasApi } from "./api.js";
 
-const LIMITE = 100;
-const controle = new ControleOrcamento(LIMITE);
+const orcamento = new ControleOrcamento(100);
+const api = new ComprasApi();
 
-function atualizarListaTela() {
-    const listaTela = document.getElementById("lista");
-    const statusListaTela = document.getElementById("status-orcamento");
-    const descontoTela = document.getElementById("desconto");
+let itens = [];
 
-    listaTela.innerHTML = "";
+const listaElement = document.getElementById("lista");
+const mensagemElement = document.getElementById("mensagem");
+const qtdItensElement = document.getElementById("qtd-itens");
+const totalElement = document.getElementById("total");
+const saldoElement = document.getElementById("saldo");
+const descontoElement = document.getElementById("desconto");
+const statusOrcamentoElement = document.getElementById("status-orcamento");
 
-    controle.itens.forEach((item) => {
-        const itemListaTela = document.createElement("li");
-        itemListaTela.textContent = item.nome + " - " + item.quantidade + "x R$ " + item.preco.toFixed(2) + " (Subtotal: R$ " + item.getSubtotal().toFixed(2) + ")";
-        listaTela.appendChild(itemListaTela);
+function atualizarTela() {
+    listaElement.textContent = "";
+
+    itens.forEach((item) => {
+        const li = document.createElement("li");
+        li.textContent = item.formatarTexto();
+        listaElement.appendChild(li);
     });
 
-    const total = controle.calcularTotal();
+    const resumo = orcamento.calcularResumo(itens);
 
-    document.getElementById("qtd-itens").textContent = controle.itens.length;
-    document.getElementById("total").textContent = "R$ " + total.toFixed(2);
-    document.getElementById("saldo").textContent = "R$ " + (controle.limite - total).toFixed(2);
-    statusListaTela.textContent = controle.verificarOrcamento(total);
+    qtdItensElement.textContent = resumo.quantidadeItens;
+    totalElement.textContent = `R$ ${resumo.total.toFixed(2)}`;
+    saldoElement.textContent = `R$ ${resumo.saldo.toFixed(2)}`;
 
-    if (total > controle.limite) {
-        statusListaTela.classList.add("alerta");
+    if (resumo.estourado) {
+        statusOrcamentoElement.textContent = "Orçamento estourado!";
+        statusOrcamentoElement.classList.add("alerta");
     } else {
-        statusListaTela.classList.remove("alerta");
+        statusOrcamentoElement.textContent = "Dentro do orçamento";
+        statusOrcamentoElement.classList.remove("alerta");
     }
 
-    if (total > 150) {
-        const totalComDesconto = total * 0.9;
-        descontoTela.textContent = "Desconto de 10% aplicado! Total final: R$ " + totalComDesconto.toFixed(2);
+    if (resumo.valorComDesconto !== null) {
+        descontoElement.textContent = `Desconto de 10% aplicado! Total final: R$ ${resumo.valorComDesconto.toFixed(2)}`;
     } else {
-        descontoTela.textContent = "";
+        descontoElement.textContent = "";
     }
 }
 
-document.getElementById("btn-adicionar").addEventListener("click", () => {
+async function carregarLista() {
+    mensagemElement.textContent = "Carregando lista...";
+
+    try {
+        const dados = await api.listar();
+        itens = dados.map((dado) => new ItemCompra(dado));
+
+        if (itens.length === 0) {
+            mensagemElement.textContent = "Nenhum item na lista.";
+        } else {
+            mensagemElement.textContent = "";
+        }
+    } catch (erro) {
+        mensagemElement.textContent = erro.message;
+    } finally {
+        atualizarTela();
+    }
+}
+
+document.getElementById("btn-adicionar").addEventListener("click", async () => {
     const inputNome = document.getElementById("nome");
+    const inputCategoria = document.getElementById("categoria");
     const inputPreco = document.getElementById("preco");
     const inputQtd = document.getElementById("quantidade");
-    const mensagemTela = document.getElementById("mensagem");
 
     const nome = inputNome.value.trim();
+    const categoriaValor = inputCategoria.value.trim();
     const preco = parseFloat(inputPreco.value);
-    const quantidade = parseInt(inputQtd.value);
+    const quantidade = parseInt(inputQtd.value, 10);
 
     if (nome === "") {
-        mensagemTela.textContent = "Informe o nome do item.";
+        mensagemElement.textContent = "Informe o nome do item.";
         return;
     }
 
     if (isNaN(preco) || preco <= 0) {
-        mensagemTela.textContent = "Informe um preço válido maior que zero.";
+        mensagemElement.textContent = "Informe um preço válido maior que zero.";
         return;
     }
 
     if (isNaN(quantidade) || quantidade < 1) {
-        mensagemTela.textContent = "Informe uma quantidade válida (mínimo 1).";
+        mensagemElement.textContent = "Informe uma quantidade válida (mínimo 1).";
         return;
     }
 
-    mensagemTela.textContent = "";
-    controle.adicionarItem(nome, preco, quantidade);
-    atualizarListaTela();
+    const dadosItem = {
+        nome,
+        preco,
+        quantidade,
+        detalhes: categoriaValor ? { categoria: categoriaValor } : null,
+    };
 
-    inputNome.value = "";
-    inputPreco.value = "";
-    inputQtd.value = "";
+    mensagemElement.textContent = "Salvando item...";
+
+    try {
+        const itemCriado = await api.criar(dadosItem);
+        itens = [...itens, new ItemCompra(itemCriado)];
+
+        mensagemElement.textContent = "";
+        atualizarTela();
+
+        inputNome.value = "";
+        inputCategoria.value = "";
+        inputPreco.value = "";
+        inputQtd.value = "1";
+    } catch (erro) {
+        mensagemElement.textContent = erro.message;
+    }
 });
 
 document.getElementById("btn-desfazer").addEventListener("click", () => {
-    controle.desfazerUltimo();
-    atualizarListaTela();
+    itens = itens.slice(0, -1);
+    atualizarTela();
 });
 
 document.getElementById("btn-limpar").addEventListener("click", () => {
-    controle.limparLista();
-    atualizarListaTela();
+    itens = [];
+    atualizarTela();
 });
+
+carregarLista();
