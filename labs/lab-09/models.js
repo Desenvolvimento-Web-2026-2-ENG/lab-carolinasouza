@@ -23,7 +23,12 @@ export class ControleOrcamento {
 
     calcularResumo(itens) {
         const quantidadeItens = itens.length;
-        const total = itens.reduce((soma, item) => soma + item.calcularSubtotal(), 0);
+
+        let total = 0;
+        for (const item of itens) {
+            total += item.calcularSubtotal();
+        }
+
         const saldo = this.limite - total;
         const estourado = total > this.limite;
         const valorComDesconto = total > 150 ? total * 0.9 : null;
